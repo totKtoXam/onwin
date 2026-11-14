@@ -155,8 +155,11 @@ public struct WineRunner: Sendable {
         prepareProfileFolders()
         // A pending prefix update would open the Wine Mono / Gecko installers (+PrefixUpdate).
         try await updatePrefixIfNeeded(onOutput: onOutput)
+        // Known installer kinds get their own overrides (InstallerQuirks); the caller's win.
+        let overrides = installerOverrides(for: wineArguments)
+            .merging(extraOverrides) { _, caller in caller }
         return try await ProcessRunner.run(engine.wine, arguments: wineArguments,
-                                    environment: environment(extraOverrides: extraOverrides),
+                                    environment: environment(extraOverrides: overrides),
                                     currentDirectory: currentDirectory ?? defaultDirectory,
                                     onOutput: onOutput)
     }
@@ -192,7 +195,8 @@ public struct WineRunner: Sendable {
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let logHandle = try FileHandle(forWritingTo: logURL)
 
-        let env = environment(extraEnvironment: extraEnvironment)
+        let env = environment(extraOverrides: installerOverrides(for: wineArguments),
+                              extraEnvironment: extraEnvironment)
         let header = """
         onwin \(OnwinVersion.string) — \(title)
         space: \(space.name) (\(space.url.path))
