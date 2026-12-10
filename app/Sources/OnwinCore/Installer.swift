@@ -120,7 +120,8 @@ public enum Installer {
                 throw OnwinError(String(localized: "Установщик \(recipe.name) завершился с кодом \(Int(r.status))\n\(String(r.output.suffix(1500)))", bundle: .onwinCore))
             }
         }
-        if let path = recipe.launchPath, !space.config.programs.contains(where: { $0.windowsPath == path }) {
+        if let path = recipe.installedLaunchPath(in: space) ?? recipe.launchPath,
+           !space.config.programs.contains(where: { recipe.isLaunchPath($0.windowsPath) }) {
             space.config.programs.append(ProgramEntry(name: recipe.name, windowsPath: path, arguments: recipe.launchArguments,
                                                        environment: recipe.launchEnvironment))
             try space.save()

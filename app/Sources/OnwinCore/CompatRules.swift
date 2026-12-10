@@ -72,7 +72,45 @@ public enum CompatRules {
 
     /// Every rule for the space, highest priority first.
     public static func rules(for space: Space) -> [CompatRule] {
-        programRules(for: space) + CompatDB.rules
+        programRules(for: space) + electronRules(for: space) + CompatDB.rules
+    }
+
+    /// Electron apps installed in the space get Chromium's `--in-process-gpu`, like the CEF launchers in
+    /// `CompatDB.launchers`: a separate GPU process cannot draw into the browser process's window under
+    /// winemac, so the window stays white. Only the browser process gets the switch (`--type=` marks
+    /// Chromium's child processes).
+    /// Source: onwin test, 15.11.2026, Apple M5 / macOS 26.5.1: doplan 0.4.0 (Electron) shows a white window
+    /// and DXMT logs «CreateSwapChain: cross-process swapchain not supported yet»; with --in-process-gpu the
+    /// interface draws. Chromium switches: https://peter.sh/experiments/chromium-command-line-switches/
+    ///
+    /// An Electron app is a folder with `resources/app.asar` next to its exe; electron-builder installs into
+    /// `%LOCALAPPDATA%\Programs\<name>` (per user) or `Program Files\<name>`.
+    public static func electronRules(for space: Space) -> [CompatRule] {
+        let fm = FileManager.default
+        var roots = ["Program Files", "Program Files (x86)"].map { space.driveC.appendingPathComponent($0, isDirectory: true) }
+        let users = space.driveC.appendingPathComponent("users", isDirectory: true)
+        for user in (try? fm.contentsOfDirectory(atPath: users.path)) ?? [] where user != "Public" {
+            roots.append(users.appendingPathComponent(user).appendingPathComponent("AppData/Local/Programs", isDirectory: true))
+        }
+        var rules: [CompatRule] = []
+        for root in roots {
+            for folder in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            where OnwinPaths.exists(folder.appendingPathComponent("resources/app.asar")) {
+                let exes = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { $0.pathExtension.lowercased() == "exe" }
+                    .filter { name in !["uninstall", "elevate"].contains { name.lastPathComponent.lowercased().hasPrefix($0) } }
+                for exe in exes {
+                    let windows = space.windowsPath(forUnixPath: exe)
+                    var patterns = [windows]
+                    let z = WineRunner.dosPath(exe)
+                    if z.caseInsensitiveCompare(windows) != .orderedSame { patterns.append(z) }
+                    rules.append(CompatRule(id: "electron:" + windows.lowercased(), patterns: patterns,
+                                            appendArguments: "--in-process-gpu", forbiddenArguments: ["--type="],
+                                            source: "electron:" + exe.deletingPathExtension().lastPathComponent))
+                }
+            }
+        }
+        return rules
     }
 
     /// Backend a Windows exe gets in this space, and why (for the UI and logs).

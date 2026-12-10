@@ -335,7 +335,8 @@ final class AppModel {
         var list: [Space] = []
         for space in SpaceManager.list() where !seen.contains(space.id) {
             seen.insert(space.id)
-            list.append(space)
+            // A catalog program the vendor moved (Epic: Program Files (x86) → Program Files) starts again.
+            list.append(AppRecipe.repairingLaunchPaths(space))
         }
         spaces = list
 
