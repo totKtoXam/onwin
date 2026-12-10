@@ -89,7 +89,8 @@ func fail(_ message: String) -> Never {
 
 func space(_ name: String) -> Space {
     guard let b = SpaceManager.find(name) else { fail(String(localized: "нет пространства «\(name)». Список: onwinctl spaces", bundle: .onwinctl)) }
-    return b
+    // Same repair as the app (AppModel.reload): catalog programs the vendor moved, retired arguments.
+    return AppRecipe.repairingLaunchPaths(b)
 }
 
 func option(_ name: String, in args: inout [String]) -> String? {

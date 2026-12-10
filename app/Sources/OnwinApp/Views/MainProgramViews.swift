@@ -82,10 +82,9 @@ extension AppModel {
 
     /// The installed program of the space that corresponds to the recipe (its pinned entry), if any.
     func program(for recipe: AppRecipe, in space: Space) -> SpaceProgram? {
-        guard let path = recipe.launchPath else { return nil }
         let current = self.space(id: space.id) ?? space
         let entryIDs = current.config.programs
-            .filter { $0.windowsPath.caseInsensitiveCompare(path) == .orderedSame }
+            .filter { recipe.isLaunchPath($0.windowsPath) }
             .map { $0.id.uuidString }
         return programs(in: current).first { entryIDs.contains($0.id) }
     }
@@ -102,7 +101,7 @@ extension AppModel {
         if let program = program(for: recipe, in: current) {
             return run(program: program, in: current) != nil || isPreparingLaunch(in: current.id)
         }
-        guard let path = recipe.launchPath, let file = current.unixPath(forWindowsPath: path), OnwinPaths.exists(file) else {
+        guard let path = recipe.installedLaunchPath(in: current), let file = current.unixPath(forWindowsPath: path) else {
             report(String(localized: "\(recipe.name) не найден в пространстве «\(current.name)»."))
             return false
         }
@@ -116,8 +115,7 @@ extension AppModel {
 extension Space {
     /// The recipe's program (`launchPath`) exists in this space.
     func hasInstalled(_ recipe: AppRecipe) -> Bool {
-        guard let path = recipe.launchPath, let file = unixPath(forWindowsPath: path) else { return false }
-        return OnwinPaths.exists(file)
+        recipe.installedLaunchPath(in: self) != nil
     }
 }
 

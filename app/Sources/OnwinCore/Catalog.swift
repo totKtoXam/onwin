@@ -249,6 +249,55 @@ public struct AppRecipe: Identifiable, Hashable, Sendable {
     /// Official high-resolution icon on the vendor's own site (AppIcons.swift); used until the program
     /// itself (its exe icon) or its cached installer can provide one. nil → exe / installer / SF Symbol.
     public var iconURL: URL? = nil
+    /// Where older or other versions of the installer put the program (Windows paths, checked after
+    /// `launchPath`): a program the vendor moved still counts as installed and still starts.
+    public var alternateLaunchPaths: [String] = []
+
+    /// Arguments earlier versions of the recipe passed and that now break the program: removed from the
+    /// program entries saved with them (`repairingLaunchPaths`).
+    public var retiredLaunchArguments: [String] = []
+
+    /// `launchPath` first, then `alternateLaunchPaths`.
+    public var launchPaths: [String] { (launchPath.map { [$0] } ?? []) + alternateLaunchPaths }
+
+    /// The first of `launchPaths` that exists in the space.
+    public func installedLaunchPath(in space: Space) -> String? {
+        launchPaths.first { path in space.unixPath(forWindowsPath: path).map(OnwinPaths.exists) ?? false }
+    }
+
+    /// True when `windowsPath` is one of the recipe's launch paths.
+    public func isLaunchPath(_ windowsPath: String) -> Bool {
+        launchPaths.contains { $0.caseInsensitiveCompare(windowsPath) == .orderedSame }
+    }
+
+    /// Program entries of catalog recipes saved by an older onwin: an entry whose launch path no longer
+    /// exists while another of the recipe's paths does (the vendor moved the program) is pointed at the
+    /// existing one, and the recipe's retired arguments are dropped. Returns the space, saved when it changed.
+    public static func repairingLaunchPaths(_ space: Space) -> Space {
+        var space = space
+        var changed = false
+        for index in space.config.programs.indices {
+            let path = space.config.programs[index].windowsPath
+            guard let recipe = Catalog.builtinApps.first(where: { $0.isLaunchPath(path) }) else { continue }
+            let arguments = space.config.programs[index].arguments
+            let kept = arguments.filter { argument in
+                !recipe.retiredLaunchArguments.contains { $0.caseInsensitiveCompare(argument) == .orderedSame }
+            }
+            if kept != arguments {
+                space.config.programs[index].arguments = kept
+                changed = true
+            }
+            guard space.unixPath(forWindowsPath: path).map(OnwinPaths.exists) != true,
+                  let installed = recipe.installedLaunchPath(in: space),
+                  installed.caseInsensitiveCompare(path) != .orderedSame,
+                  !space.config.programs.contains(where: { $0.windowsPath.caseInsensitiveCompare(installed) == .orderedSame })
+            else { continue }
+            space.config.programs[index].windowsPath = installed
+            changed = true
+        }
+        if changed { try? space.save() }
+        return space
+    }
 }
 
 public enum Catalog {
@@ -494,11 +543,18 @@ public enum Catalog {
                   installer: .init("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi",
                                    arguments: ["/qn"]),
                   windowsVersion: .win10, backend: .auto, components: ["vcrun2026"],
-                  launchPath: #"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"#,
-                  // Public Epic launcher switches (used by Lutris' and other Wine front ends' Epic scripts):
-                  // OpenGL UI renderer, skip the bundled VC++ prerequisite installer.
-                  launchArguments: ["-opengl", "-SkipBuildPatchPrereq"],
-                  spaceName: "Epic Games", notes: "", symbol: "bolt.horizontal"),
+                  // The current EpicGamesLauncherInstaller.msi installs into Program Files (onwin test,
+                  // 11.12.2026, Apple M5 / macOS 26.5.1); older versions used Program Files (x86).
+                  launchPath: #"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"#,
+                  // Public Epic launcher switch (used by Lutris' and other Wine front ends' Epic scripts):
+                  // skip the bundled VC++ prerequisite installer (onwin installs vcrun2026 itself).
+                  // No -opengl: with the OpenGL renderer the current launcher crashes at start
+                  // (EXCEPTION_ACCESS_VIOLATION after loading Slate); its default D3D11 renderer on DXMT opens
+                  // the window (onwin test, 11.12.2026, Apple M5 / macOS 26.5.1).
+                  launchArguments: ["-SkipBuildPatchPrereq"],
+                  spaceName: "Epic Games", notes: "", symbol: "bolt.horizontal",
+                  alternateLaunchPaths: [#"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"#],
+                  retiredLaunchArguments: ["-opengl"]),
         AppRecipe(id: "gog", name: "GOG Galaxy", summary: String(localized: "Лаунчер GOG.com", bundle: .onwinCore),
                   category: .launchers,
                   installer: .init("https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe", arguments: []),

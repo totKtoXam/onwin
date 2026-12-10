@@ -161,7 +161,7 @@ public enum AppIcons {
             // Spaces made for the recipe first (a stable partition: `sorted` needs a strict ordering).
             let isOwn = { (b: Space) in b.name.caseInsensitiveCompare(recipe.spaceName) == .orderedSame }
             let ordered = spaces.filter(isOwn) + spaces.filter { !isOwn($0) }
-            if let path = recipe.launchPath {
+            for path in recipe.launchPaths {
                 for space in ordered {
                     if let unix = space.unixPath(forWindowsPath: path), isFile(unix) { list.append(.executable(unix)) }
                 }
@@ -203,7 +203,7 @@ public enum AppIcons {
         case .space(let space, let programs):
             var exes: [URL] = []
             if let recipe = Catalog.apps.first(where: { $0.spaceName.caseInsensitiveCompare(space.name) == .orderedSame }),
-               let path = recipe.launchPath, let unix = space.unixPath(forWindowsPath: path), isFile(unix) {
+               let path = recipe.installedLaunchPath(in: space), let unix = space.unixPath(forWindowsPath: path), isFile(unix) {
                 exes.append(unix)
             }
             let pinned = programs.filter { if case .pinned = $0.source { return true } else { return false } }
