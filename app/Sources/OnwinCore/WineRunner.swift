@@ -244,5 +244,5 @@ public struct WineRunner: Sendable {
 }
 
 public enum OnwinVersion {
-    public static let string = "0.1.2"
+    public static let string = "0.1.3"
 }
